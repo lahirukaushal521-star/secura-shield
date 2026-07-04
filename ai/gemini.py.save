@@ -1,0 +1,88 @@
+cat > ~/secura-shield/ai/gemini.py << 'EOF'
+import google.generativeai as genai
+
+GEMINI_API_KEY = "YOUR_GEMINI_API_KEY_HERE"
+
+def get_remediation(scan_results: dict):
+    try:
+        genai.configure(api_key=GEMINI_API_KEY)
+        model = genai.GenerativeModel('gemini-2.0-flash')
+        prompt = f"""
+You are a cybersecurity expert. Analyze these scan results and provide clear,
+step-by-step remediation advice for each issue found. Keep it simple enough
+for non-technical business owners to understand.
+
+Scan Results: {scan_results}
+
+Format:
+1. Issue: [name]
+   Risk Level: [High/Medium/Low]
+   Fix: [steps]
+"""
+        response = model.generate_content(prompt)
+        return response.text
+    except Exception as e:
+        return _rule_based_remediation(scan_results)
+
+
+def _rule_based_remediation(scan_results: dict) -> str:
+    advice = []
+    counter = 1
+
+    for header in scan_results.get('headers', []):
+        if header.get('status') == 'MISSING':
+            advice.append(
+                f"{counter}. Issue: Missing {header['header']} Header\n"
+                f"   Risk Level: {header.get('severity', 'Medium')}\n"
+                f"   Fix: Add the '{header['header']}' header to your web server "
+                f"(Nginx/Apache config or app middleware) to protect against attacks "
+                f"like clickjacking and XSS.\n"
+            )
+            counter += 1
+
+    for email in scan_results.get('email_security', []):
+        if email.get('status') == 'MISSING':
+            advice.append(
+                f"{counter}. Issue: Missing {email['check']}\n"
+                f"   Risk Level: High\n"
+                f"   Fix: Add a {email['check']} TXT record to your domain's DNS "
+                f"settings to prevent email spoofing and phishing attacks.\n"
+            )
+            counter += 1
+
+    for port in scan_results.get('ports', []):
+        if port.get('severity') == 'High':
+            advice.append(
+                f"{counter}. Issue: High-Risk Open Port {port['port']} ({port['service']})\n"
+                f"   Risk Level: High\n"
+                f"   Fix: Close this port if not required, or restrict access using "
+                f"a firewall to trusted IPs only.\n"
+            )
+            counter += 1
+
+    for leak in scan_results.get('data_leaks', []):
+        if leak.get('severity') == 'Critical':
+            advice.append(
+                f"{counter}. Issue: Data Breach Found ({leak.get('breach', 'Unknown')})\n"
+                f"   Risk Level: Critical\n"
+                f"   Fix: Force a password reset for affected accounts and enable "
+                f"multi-factor authentication immediately.\n"
+            )
+            counter += 1
+
+    if not advice:
+        return "No major issues found. Your domain follows good security practices."
+
+    return "\n".join(advice)
+
+
+def get_code_fix(issue: str, code_snippet: str, file_path: str) -> str:
+    try:
+        genai.configure(api_key=GEMINI_API_KEY)
+        model = genai.GenerativeModel('gemini-2.0-flash')
+        prompt = f"""
+You are a secure code expert. A security issue was found in this code:
+
+File: {file_path}
+Issue: {issue}
+Code Snippet:
